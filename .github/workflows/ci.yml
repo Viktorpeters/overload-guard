@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint, type-check, test, build (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Check the package contents
+        run: npm pack --dry-run
+
+  load-test:
+    name: Docker build + k6 load test
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: overload-guard-demo:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start the demo API
+        run: |
+          docker run -d --name api -p 3000:3000 -e MAX_CONCURRENT=10 -e MAX_QUEUE=20 overload-guard-demo:ci
+          for i in $(seq 1 30); do curl -fs http://localhost:3000/healthz && break; sleep 1; done
+      - name: Run k6 (thresholds fail the build)
+        run: |
+          docker run --rm --network host -v "$PWD/bench:/bench:ro" -e BASE_URL=http://localhost:3000 \
+            grafana/k6:latest run --summary-export=/bench/summary.json /bench/k6-overload.js
+      - name: Upload k6 summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-summary
+          path: bench/summary.json
+      - name: Show metrics after the run
+        if: always()
+        run: curl -s http://localhost:3000/metrics

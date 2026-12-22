@@ -1,0 +1,21 @@
+services:
+  api:
+    build: .
+    image: overload-guard-demo:local
+    ports: ["3000:3000"]
+    environment:
+      MAX_CONCURRENT: 20
+      MAX_QUEUE: 100
+      QUEUE_TIMEOUT_MS: 2000
+    restart: unless-stopped
+
+  # docker compose --profile bench run --rm k6
+  k6:
+    image: grafana/k6:latest
+    profiles: ["bench"]
+    environment:
+      BASE_URL: http://api:3000
+    volumes: ["./bench:/bench:ro"]
+    command: run /bench/k6-overload.js
+    depends_on:
+      api: { condition: service_healthy }
