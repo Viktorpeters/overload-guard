@@ -1,7 +1,7 @@
 # Demo API (examples/server.ts) protected by overload-guard.
 # Multi-stage: compile with the full toolchain, ship only what runs.
 
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -11,12 +11,12 @@ COPY examples ./examples
 RUN npx tsc -p tsconfig.json --outDir build
 
 # The library itself has zero runtime dependencies; the demo only needs Express.
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 RUN echo '{"name":"demo","private":true,"type":"module","dependencies":{"express":"^5.0.1"}}' > package.json \
  && npm install --omit=dev --no-audit --no-fund
 
-FROM node:22-alpine AS runtime
+FROM node:26-alpine AS runtime
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
 RUN apk add --no-cache tini
